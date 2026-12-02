@@ -124,6 +124,16 @@ def sync_app(app: dict) -> None:
     releases = gh_json("api", f"repos/{repo_slug}/releases?per_page=15")
     if not isinstance(releases, list):
         raise RuntimeError(f"Unexpected releases payload for {repo_slug}")
+    # GitHub's /releases list endpoint can lag behind /releases/latest right after a new publish;
+    # prepend /releases/latest when absent so F-Droid sync picks up newly published releases immediately.
+    try:
+        latest = gh_json("api", f"repos/{repo_slug}/releases/latest")
+        if isinstance(latest, dict) and latest.get("id") and not any(
+            isinstance(r, dict) and r.get("id") == latest.get("id") for r in releases
+        ):
+            releases = [latest, *releases]
+    except subprocess.CalledProcessError:
+        pass
 
     selected: list[tuple[str, dict, dict | None]] = []
     for rel in releases:
