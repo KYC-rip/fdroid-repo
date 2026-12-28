@@ -15,6 +15,8 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -49,9 +51,24 @@ def download_file(url: str, dest: Path) -> None:
         req.add_header("Authorization", f"Bearer {token}")
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
-    with urllib.request.urlopen(req, timeout=180) as resp, tmp.open("wb") as out:
-        shutil.copyfileobj(resp, out)
-    tmp.replace(dest)
+    for attempt in range(1, 6):
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp, tmp.open("wb") as out:
+                shutil.copyfileobj(resp, out)
+            tmp.replace(dest)
+            return
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or attempt == 5:
+                raise
+            delay = min(15, 1.5 * attempt)
+            print(f"  [retry {attempt}/5] HTTP {e.code} for {url}; sleeping {delay:.1f}s", file=sys.stderr)
+            time.sleep(delay)
+        except urllib.error.URLError as e:
+            if attempt == 5:
+                raise
+            delay = min(15, 1.5 * attempt)
+            print(f"  [retry {attempt}/5] network error ({e.reason}) for {url}; sleeping {delay:.1f}s", file=sys.stderr)
+            time.sleep(delay)
 
 
 def parse_sha256sums(text: str) -> dict[str, str]:
